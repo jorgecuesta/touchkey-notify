@@ -38,7 +38,7 @@ reset() {
 }
 helper_log() { cat "$tmp/helper.log" 2>/dev/null; }
 # The helper finishes on its own after gpg exits; wait for it (max 3 s).
-# shellcheck disable=SC2317 # called through check()
+# shellcheck disable=SC2317,SC2329 # called through check()
 helper_done() { for _ in $(seq 30); do [ "$(tail -1 "$tmp/helper.log" 2>/dev/null)" = end ] && return 0; sleep 0.1; done; return 1; }
 
 reset; echo data | "$wrapper" --status-fd=1 --verify sig.asc - >/dev/null
