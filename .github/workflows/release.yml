@@ -29,7 +29,7 @@ jobs:
       - name: build
         shell: pwsh
         run: |
-          dotnet publish helper -c Release -r win-x64 --self-contained false -o layout --nologo
+          dotnet publish helper -c Release -r win-x64 --self-contained true -o layout --nologo
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item packaging/AppxManifest.xml layout/
           Copy-Item packaging/Assets layout/Assets -Recurse

@@ -32,7 +32,7 @@ jobs:
         with:
           dotnet-version: 10.0.401
       - name: build helper
-        run: dotnet publish helper -c Release -r win-x64 --self-contained false -o layout --nologo
+        run: dotnet publish helper -c Release -r win-x64 --self-contained true -o layout --nologo
       - name: pack MSIX (unsigned, validates the manifest)
         shell: pwsh
         run: |

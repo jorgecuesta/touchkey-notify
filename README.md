@@ -42,8 +42,8 @@ git commit -S (WSL)
 - Windows 10 2004 or later, WSL 2 with Windows interop enabled.
 - [Gpg4win](https://gpg4win.org) on Windows, with your card working in
   Windows `gpg.exe`.
-- The Touchkey Notify app (Windows side) and the .NET 10 Desktop Runtime it
-  runs on. Without them gpg still works, without notifications.
+- The Touchkey Notify app (Windows side; it bundles its .NET runtime). Without
+  it gpg still works, without notifications.
 
 ## Install
 
