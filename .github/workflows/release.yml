@@ -1,0 +1,73 @@
+name: release
+
+# Builds release files from a version tag on main and attaches them, with
+# checksums and a build provenance attestation, to a GitHub release. The build
+# job has read-only permissions; only the publish job can write or attest.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: tag must be on main
+        shell: pwsh
+        run: |
+          git merge-base --is-ancestor $env:GITHUB_SHA origin/main
+          if ($LASTEXITCODE) { Write-Error "tag is not on main"; exit 1 }
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.401
+      - name: build
+        shell: pwsh
+        run: |
+          dotnet publish helper -c Release -r win-x64 --self-contained false -o layout --nologo
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item packaging/AppxManifest.xml layout/
+          Copy-Item packaging/Assets layout/Assets -Recurse
+          $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          New-Item -ItemType Directory dist | Out-Null
+          & $makeappx.FullName pack /d layout /p dist/touchkey-notify.msix /o
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git archive --format=tar.gz --prefix=touchkey-notify/ -o dist/touchkey-notify-wsl.tar.gz HEAD bin install.sh uninstall.sh README.md SECURITY.md LICENSE
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Push-Location dist
+          Get-ChildItem -File | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_.Name } |
+            Set-Content -Encoding ascii SHA256SUMS
+          Pop-Location
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write          # create the release
+      id-token: write          # Sigstore certificate for the attestation
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*
+      - name: publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --verify-tag --notes "See SECURITY.md for how to verify these files."

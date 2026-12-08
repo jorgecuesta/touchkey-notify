@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# touchkey-gpg: gpg wrapper for WSL.
+#
+# Runs the Windows gpg.exe (which talks to the security key) in its own place,
+# with stdin, stdout, stderr, signals and exit status untouched, and arguments
+# untouched except Linux paths (see below). When the call signs or decrypts,
+# it also starts the Touchkey Notify helper, which shows a Windows notification
+# until gpg exits, because gpg itself shows nothing while the key waits for a
+# touch. It never reads key material, PINs or the data passing through gpg.
+#
+# If the helper is missing or fails, gpg runs exactly as without the wrapper.
+#
+# Environment overrides: TOUCHKEY_GPG (path to gpg.exe), TOUCHKEY_HELPER.
+
+# gpg.exe sees everything gpg handles, so prefer its standard install location
+# over whatever comes first in PATH. PATH results must be absolute paths.
+gpg="${TOUCHKEY_GPG:-}"
+if [ -z "$gpg" ]; then
+  gpg='/mnt/c/Program Files/GnuPG/bin/gpg.exe'
+  if [ ! -x "$gpg" ]; then
+    found="$(command -v gpg.exe 2>/dev/null || true)"
+    case "$found" in /*) gpg="$found" ;; esac
+  fi
+fi
+helper="${TOUCHKEY_HELPER:-$(command -v touchkey-notify.exe 2>/dev/null || true)}"
+case "$helper" in /*) ;; *) helper="" ;; esac
+
+# Read the arguments once: find the operation and the key, and translate
+# path arguments for gpg.exe. gpg.exe resolves "/x" against the root of its
+# current drive, which is the WSL filesystem only while the working directory
+# is inside it; under /mnt/<drive> it would look in <drive>:\x. So only there,
+# and only for options that take a path and for file names that exist, Linux
+# paths are handed over as Windows paths. Nothing else is ever changed.
+path_opts=' -o --output --homedir --keyring --secret-keyring --primary-keyring -f --recipient-file -F --hidden-recipient-file --passphrase-file --status-file --logger-file --attribute-file --command-file --trustdb-name '
+# Options whose value is the next argument (path options above, plus these).
+value_opts=' -r --recipient -R --hidden-recipient -u --local-user --default-key --encrypt-to --hidden-encrypt-to --sender --comment --passphrase -N --set-notation --sig-notation --cert-notation --set-filename --keyserver --override-session-key --try-secret-key --trust-model --status-fd --passphrase-fd --command-fd --logger-fd --attribute-fd -z --compress-level --cipher-algo --digest-algo --compress-algo --keyid-format --pinentry-mode '
+translate=0
+case "$PWD/" in /mnt/[a-z]/*) command -v wslpath >/dev/null 2>&1 && translate=1 ;; esac
+
+winpath() { # path, "out" when it may not exist yet
+  if [ "$translate" = 1 ] && [[ "$1" == /* ]] &&
+    { [ -e "$1" ] || { [ "$2" = out ] && [ -d "$(dirname -- "$1")" ]; }; }; then
+    wslpath -w -- "$1" 2>/dev/null || printf '%s' "$1"
+  else
+    printf '%s' "$1"
+  fi
+}
+
+op=""
+key=""
+expect=""   # option still waiting for its value
+end_opts=0
+args=()
+for arg in "$@"; do
+  out="$arg"
+  if [ -n "$expect" ]; then
+    case "$expect" in -u | --local-user) key="$arg" ;; esac
+    case "$path_opts" in *" $expect "*) out="$(winpath "$arg" out)" ;; esac
+    expect=""
+  elif [ "$end_opts" = 1 ] || [[ "$arg" != -* ]] || [ "$arg" = - ]; then
+    out="$(winpath "$arg")"                  # a file name
+  elif [ "$arg" = -- ]; then
+    end_opts=1
+  elif [[ "$arg" == --* ]]; then
+    name="${arg%%=*}"
+    case "$name" in
+      --sign | --detach-sig* | --clears* | --clear-s* | \
+        --sign-key | --lsign-key | --quick-sign-key | --quick-lsign-key | \
+        --quick-add-uid | --quick-revoke-uid | --quick-set-expire | \
+        --quick-add-key | --quick-set-primary-uid) op=sign ;;
+      --decr*) [ -n "$op" ] || op=decrypt ;;
+    esac
+    if [[ "$arg" == *=* ]]; then
+      [ "$name" = --local-user ] && key="${arg#*=}"
+      case "$path_opts" in *" $name "*) out="$name=$(winpath "${arg#*=}" out)" ;; esac
+    else
+      case "$path_opts$value_opts" in *" $name "*) expect="$name" ;; esac
+    fi
+  else
+    # Short options, possibly clustered ("-bsau"): read letters until one
+    # that takes a value, which is the rest of the word or the next argument.
+    rest="${arg#-}"
+    while [ -n "$rest" ]; do
+      c="${rest:0:1}"
+      rest="${rest:1}"
+      case "$c" in
+        s | b) op=sign ;;
+        d) [ -n "$op" ] || op=decrypt ;;
+        [ruoRfFNz])
+          if [ -z "$rest" ]; then
+            expect="-$c"
+          else
+            [ "$c" = u ] && key="$rest"
+            case "$c" in [ofF]) out="${arg%"$rest"}$(winpath "$rest" out)" ;; esac
+          fi
+          break ;;
+      esac
+    done
+  fi
+  args+=("$out")
+done
+set -- "${args[@]}"
+
+if [ -z "$op" ] || [ ! -x "$helper" ]; then
+  exec "$gpg" "$@"
+fi
+
+# One line of context so back-to-back requests can be told apart: who called
+# gpg (parent command and subcommand), which repository, which key. Built from
+# process names and paths only, never from the data being signed.
+caller_cmd=()
+if [ -r "/proc/$PPID/cmdline" ]; then
+  mapfile -d '' -t caller_cmd <"/proc/$PPID/cmdline" 2>/dev/null || true
+fi
+caller="${caller_cmd[0]##*/}"
+caller="${caller//[^A-Za-z0-9._-]/_}"
+for word in "${caller_cmd[@]:1}"; do
+  case "$word" in -*) continue ;; esac
+  # Only a plain subcommand word ("commit", "rebase"), never a script or path.
+  [[ "$word" =~ ^[a-z][a-z0-9-]{0,30}$ ]] && caller="$caller $word"
+  break
+done
+[ "${#key}" -gt 8 ] && key="${key: -8}"
+repo="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+repo="${repo##*/}"
+# Names come from the caller and the filesystem: keep plain characters only,
+# so they cannot add quotes or arguments on the Windows command line, nor
+# imitate the separators below. The line is a hint, not an authentication.
+repo="${repo//[^A-Za-z0-9._-]/_}"
+repo="${repo:0:40}"
+key="${key//[^A-Za-z0-9]/_}"
+context="${caller:-gpg}${repo:+ · $repo}${key:+ · key …$key}"
+
+# The helper keeps its notification while its stdin is open. That pipe's
+# write end is inherited by gpg below (exec), so it closes exactly when gpg
+# exits, whatever ends it. gpg then runs as this very process: signals, exit
+# status and streams are the same as without the wrapper.
+exec {notify_fd}> >(
+  exec >/dev/null 2>&1
+  trap '' INT TERM HUP   # Ctrl-C is for gpg; the helper only follows the pipe
+  # Calls that end at once (errors, nothing to wait for) get no notification.
+  read -r -t 0.3 _
+  [ $? -gt 128 ] || exit 0
+  exec "$helper" notify --op "$op" --context "$context"
+)
+: "$notify_fd"   # kept open on purpose; inherited by gpg
+exec "$gpg" "$@"

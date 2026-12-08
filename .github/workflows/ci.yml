@@ -1,0 +1,44 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  wsl-side:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: shellcheck
+        run: shellcheck bin/touchkey-gpg install.sh uninstall.sh scripts/*.sh tests/*.sh
+      - name: wrapper tests
+        run: tests/run.sh
+      - name: installer tests
+        run: tests/install.sh
+
+  windows-helper:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.401
+      - name: build helper
+        run: dotnet publish helper -c Release -r win-x64 --self-contained false -o layout --nologo
+      - name: pack MSIX (unsigned, validates the manifest)
+        shell: pwsh
+        run: |
+          Copy-Item packaging/AppxManifest.xml layout/
+          Copy-Item packaging/Assets layout/Assets -Recurse
+          $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          & $makeappx.FullName pack /d layout /p touchkey-notify.msix /o
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
