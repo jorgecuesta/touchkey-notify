@@ -25,10 +25,10 @@ cp "$repo/packaging/AppxManifest.xml" "$work/build/"
 cp -r "$repo/packaging/Assets" "$work/build/"
 powershell.exe -NoProfile -Command '
   $ErrorActionPreference = "Stop"
-  Get-AppxPackage touchkey-notify | Remove-AppxPackage  # only after a good build
+  Get-AppxPackage JorgeS.Cuesta.TouchkeyNotify | Remove-AppxPackage  # only after a good build
   $w = Join-Path $env:LOCALAPPDATA "touchkey-notify-dev"
   if (Test-Path (Join-Path $w "layout")) { Remove-Item -Recurse -Force (Join-Path $w "layout") }
   Rename-Item (Join-Path $w "build") "layout"
   Add-AppxPackage -Register (Join-Path $env:LOCALAPPDATA "touchkey-notify-dev\layout\AppxManifest.xml")
-  (Get-AppxPackage touchkey-notify) | Select-Object Name, Version, Status | Format-List
+  (Get-AppxPackage JorgeS.Cuesta.TouchkeyNotify) | Select-Object Name, Version, Status | Format-List
 ' | tr -d '\r' | grep -v '^$'
