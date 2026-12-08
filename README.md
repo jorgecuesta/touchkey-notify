@@ -122,6 +122,10 @@ again when you are done.
 See [SECURITY.md](SECURITY.md). Report vulnerabilities privately through
 GitHub's "Report a vulnerability" button, not in public issues.
 
+## Privacy
+
+The app collects nothing and has no network access: see [PRIVACY.md](PRIVACY.md).
+
 ## License
 
 [MIT](LICENSE)
