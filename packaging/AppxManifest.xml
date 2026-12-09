@@ -4,7 +4,7 @@
          xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
          IgnorableNamespaces="uap uap5 rescap">
-  <Identity Name="JorgeS.Cuesta.TouchkeyNotify" Publisher="CN=D4D6D353-6B00-4902-899F-6AD18B4D429D" Version="0.1.0.0" ProcessorArchitecture="x64" />
+  <Identity Name="JorgeS.Cuesta.TouchkeyNotify" Publisher="CN=D4D6D353-6B00-4902-899F-6AD18B4D429D" Version="0.2.0.0" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>Touchkey Notify</DisplayName>
     <PublisherDisplayName>Jorge S. Cuesta</PublisherDisplayName>
