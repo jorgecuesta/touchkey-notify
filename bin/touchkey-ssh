@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# touchkey-ssh: ssh wrapper for git in WSL (git's core.sshCommand).
+#
+# Runs the Windows ssh.exe (which talks to a FIDO2 security key) in its own
+# place, with arguments, stdin, stdout, stderr, signals and exit status
+# untouched. When git uses it to fetch or push, it also starts the Touchkey
+# Notify helper, which shows a Windows notification naming the operation and
+# the repository until ssh exits. Windows shows its own security key dialog
+# too, but that one only names the app in front, not what asked for the touch.
+# It never reads keys, PINs or the data passing through ssh.
+#
+# Any other ssh call runs without a notification. If the helper is missing or
+# fails, ssh runs exactly as without the wrapper.
+#
+# Environment overrides: TOUCHKEY_SSH (path to ssh.exe), TOUCHKEY_HELPER.
+
+ssh="${TOUCHKEY_SSH:-}"
+if [ -z "$ssh" ]; then
+  ssh='/mnt/c/Windows/System32/OpenSSH/ssh.exe'
+  if [ ! -x "$ssh" ]; then
+    found="$(command -v ssh.exe 2>/dev/null || true)"
+    case "$found" in /*) ssh="$found" ;; esac
+  fi
+fi
+helper="${TOUCHKEY_HELPER:-$(command -v touchkey-notify.exe 2>/dev/null || true)}"
+case "$helper" in /*) ;; *) helper="" ;; esac
+
+# git passes the remote command as the last argument, e.g.
+#   git-upload-pack 'owner/repo.git'    (fetch, pull, clone, ls-remote)
+#   git-receive-pack 'owner/repo.git'   (push)
+op=""
+remote="${*: -1}"
+case "$remote" in
+  "git-upload-pack "* | "git-upload-archive "*) op=fetch ;;
+  "git-receive-pack "*) op=push ;;
+esac
+
+if [ -z "$op" ] || [ -z "$helper" ]; then
+  exec "$ssh" "$@"
+fi
+
+# Context: the operation and the repository path from git's command. The path
+# comes from the remote URL: keep plain characters only, so it cannot add
+# quotes or arguments on the Windows command line, nor imitate the separator.
+# The line is a hint, not an authentication.
+path="${remote#* }"
+path="${path//\'/}"
+path="${path#/}"
+path="${path%.git}"
+path="${path//[^A-Za-z0-9._\/-]/_}"
+path="${path:0:60}"
+
+# Name the command the user ran: git pull runs git fetch, which runs ssh, so
+# walk up the chain of git processes and keep the outermost subcommand
+# ("pull", "clone", "submodule"). Only plain words are taken, never paths.
+cmd="$op"
+pid=$PPID
+for _ in 1 2 3 4; do
+  words=()
+  [ -r "/proc/$pid/cmdline" ] && mapfile -d '' -t words <"/proc/$pid/cmdline" 2>/dev/null
+  [ "${words[0]##*/}" = git ] || break
+  skip=0
+  for word in "${words[@]:1}"; do
+    if [ "$skip" = 1 ]; then skip=0; continue; fi
+    case "$word" in
+      -C | -c | --git-dir | --work-tree | --namespace | --super-prefix) skip=1; continue ;;
+      -*) continue ;;
+    esac
+    [[ "$word" =~ ^[a-z][a-z0-9-]{0,30}$ ]] && cmd="$word"
+    break
+  done
+  pid="$(awk '{print $4}' "/proc/$pid/stat" 2>/dev/null)"
+  if [ -z "$pid" ] || [ "$pid" -le 1 ]; then break; fi
+done
+context="git $cmd${path:+ · $path}"
+
+# Same mechanism as touchkey-gpg: the helper keeps its notification while its
+# stdin is open; the write end is inherited by ssh below (exec), so it closes
+# exactly when ssh exits. ssh then runs as this very process.
+exec {notify_fd}> >(
+  exec >/dev/null 2>&1
+  trap '' INT TERM HUP   # Ctrl-C is for ssh; the helper only follows the pipe
+  # Calls that end at once (errors, nothing to wait for) get no notification.
+  read -r -t 0.3 _
+  [ $? -gt 128 ] || exit 0
+  exec "$helper" notify --op "$op" --context "$context"
+)
+: "$notify_fd"   # kept open on purpose; inherited by ssh
+# Started from a WSL directory, ssh.exe gets a UNC working directory
+# (\\wsl.localhost\...), and any cmd it runs (Match exec, ProxyCommand) prints
+# "UNC paths are not supported" on every fetch. git passes no relative paths,
+# so for these calls run ssh.exe from its own Windows folder instead.
+case "$ssh" in /*/*) cd "${ssh%/*}" 2>/dev/null || true ;; esac
+exec "$ssh" "$@"

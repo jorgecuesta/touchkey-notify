@@ -45,6 +45,30 @@ TOUCHKEY_BIN_DIR="$home/custom" "$repo/install.sh" >/dev/null 2>&1
 check "uninstall refuses another install's wrapper" test "$rc" = 1 -a "$(cat "$home/.config/touchkey-notify/previous-gpg-program")" = /orig/signer
 TOUCHKEY_BIN_DIR="$home/custom" "$repo/uninstall.sh" >/dev/null 2>&1
 
+sc() { git config --global --get core.sshCommand || true; }
+git config --global core.sshCommand ssh.exe
+"$repo/install.sh" >/dev/null 2>&1
+check "install without --ssh leaves core.sshCommand alone" test "$(sc)" = ssh.exe
+"$repo/install.sh" --ssh >/dev/null 2>&1
+check "--ssh sets core.sshCommand" test "$(sc)" = "$home/.local/bin/touchkey-ssh" -a -x "$home/.local/bin/touchkey-ssh"
+"$repo/install.sh" --ssh >/dev/null 2>&1
+"$repo/uninstall.sh" >/dev/null
+check "uninstall restores core.sshCommand" test "$(sc)" = ssh.exe -a ! -e "$home/.local/bin/touchkey-ssh"
+git config --global --unset core.sshCommand
+"$repo/install.sh" --ssh >/dev/null 2>&1; "$repo/uninstall.sh" >/dev/null
+check "uninstall unsets core.sshCommand when there was nothing before" test -z "$(sc)"
+TOUCHKEY_BIN_DIR="$home/other" "$repo/install.sh" --ssh >/dev/null 2>&1
+git config --global gpg.program /orig/signer
+"$repo/uninstall.sh" >/dev/null 2>&1; rc=$?
+check "uninstall refuses another install's ssh wrapper" test "$rc" = 1 -a "$(sc)" = "$home/other/touchkey-ssh"
+TOUCHKEY_BIN_DIR="$home/other" "$repo/uninstall.sh" >/dev/null 2>&1
+git config --global core.sshCommand 'ssh.exe -i C:/keys/work'
+"$repo/install.sh" --ssh >/dev/null 2>&1; rc=$?
+check "--ssh refuses a core.sshCommand with options" test "$rc" = 1 -a "$(sc)" = 'ssh.exe -i C:/keys/work' -a ! -e "$home/.local/bin/touchkey-ssh"
+git config --global --unset core.sshCommand
+TOUCHKEY_BIN_DIR="$home/my bin" "$repo/install.sh" --ssh >/dev/null 2>&1; rc=$?
+check "--ssh refuses a bin dir with spaces" test "$rc" = 1 -a -z "$(sc)"
+
 TOUCHKEY_BIN_DIR=relative/bin "$repo/install.sh" >/dev/null 2>&1; rc=$?
 check "relative bin dir is refused" test "$rc" = 2 -a ! -e relative
 exit "$fail"

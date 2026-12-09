@@ -5,8 +5,12 @@
 #   ./install.sh --gpg-shim  also make `gpg` on the WSL PATH run it, so every
 #                            gpg call from WSL (pass, sops, ...) goes to the
 #                            Windows gpg.exe and gets the notification
+#   ./install.sh --ssh       also make bin/touchkey-ssh git's core.sshCommand,
+#                            so fetch and push over SSH with a FIDO2 key get
+#                            a notification naming the repository
 #
-# The previous git gpg.program is saved and restored by ./uninstall.sh.
+# The previous git gpg.program and core.sshCommand are saved and restored by
+# ./uninstall.sh.
 set -euo pipefail
 
 bin_dir="${TOUCHKEY_BIN_DIR:-$HOME/.local/bin}"
@@ -17,9 +21,11 @@ esac
 state_dir="${XDG_CONFIG_HOME:-$HOME/.config}/touchkey-notify"
 repo="$(cd "$(dirname "$0")" && pwd)"
 shim=0
+ssh=0
 for arg in "$@"; do
   case "$arg" in
     --gpg-shim) shim=1 ;;
+    --ssh) ssh=1 ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -35,9 +41,33 @@ if [ "$shim" = 1 ] && { [ -e "$bin_dir/gpg" ] || [ -L "$bin_dir/gpg" ]; } &&
   echo "error: $bin_dir/gpg exists and is not ours; not touching it" >&2
   exit 1
 fi
+if [ "$ssh" = 1 ]; then
+  # git runs core.sshCommand through a shell: keep the path free of spaces
+  # and quotes instead of quoting it.
+  if [[ ! "$bin_dir" =~ ^[A-Za-z0-9._/+-]+$ ]]; then
+    echo "error: --ssh needs a bin dir without spaces or quotes: $bin_dir" >&2
+    exit 1
+  fi
+  # The wrapper runs plain ssh.exe, so options in a previous core.sshCommand
+  # (-i, -o, ...) would be dropped silently.
+  current="$(git config --global --get core.sshCommand || true)"
+  case "$current" in
+    "" | ssh | ssh.exe | */ssh | */ssh.exe | */touchkey-ssh) ;;
+    *)
+      echo "error: core.sshCommand is '$current'; --ssh would replace it with plain" \
+        "ssh.exe. Move those options to ~/.ssh/config first. Nothing was changed." >&2
+      exit 1
+      ;;
+  esac
+  if [ -n "${GIT_SSH:-}${GIT_SSH_COMMAND:-}" ]; then
+    echo "warning: GIT_SSH or GIT_SSH_COMMAND is set; GIT_SSH_COMMAND bypasses the" \
+      "wrapper, and core.sshCommand now overrides GIT_SSH" >&2
+  fi
+fi
 
 mkdir -p "$bin_dir" "$state_dir"
 install -m 0755 "$repo/bin/touchkey-gpg" "$bin_dir/touchkey-gpg"
+install -m 0755 "$repo/bin/touchkey-ssh" "$bin_dir/touchkey-ssh"
 
 current="$(git config --global --get gpg.program || true)"
 if [ "$current" != "$target" ]; then
@@ -50,6 +80,19 @@ if [ "$current" != "$target" ]; then
   git config --global gpg.program "$target"
 fi
 echo "git gpg.program -> $target"
+
+if [ "$ssh" = 1 ]; then
+  ssh_target="$bin_dir/touchkey-ssh"
+  current="$(git config --global --get core.sshCommand || true)"
+  if [ "$current" != "$ssh_target" ]; then
+    # Same rule as gpg.program. An empty file means "was not set".
+    if [ "${current##*/}" != touchkey-ssh ]; then
+      printf '%s\n' "$current" >"$state_dir/previous-ssh-command"
+    fi
+    git config --global core.sshCommand "$ssh_target"
+  fi
+  echo "git core.sshCommand -> $ssh_target (runs the Windows ssh.exe)"
+fi
 
 if [ "$shim" = 1 ]; then
   ln -sfn "$target" "$bin_dir/gpg"

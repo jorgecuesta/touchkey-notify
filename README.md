@@ -9,6 +9,11 @@ Without it, a signature that waits for a touch shows nothing on screen: the
 only hint is the blinking key, and the command eventually fails with
 `gpg: signing failed: Timeout`.
 
+Optionally, it does the same for `git fetch`, `pull` and `push` over SSH with
+a FIDO2 key (`ed25519-sk`), naming the repository: Windows shows its own
+security key dialog for those, but it only names the app that happens to be in
+front, not what asked for the touch.
+
 Works with YubiKey and other OpenPGP smartcards that require a touch. Not
 affiliated with Yubico.
 
@@ -32,6 +37,14 @@ git commit -S (WSL)
   it ends. Calls that end within 0.3 s show no notification.
 - If the helper is missing or fails, `gpg` runs as if the wrapper were not
   there.
+- `touchkey-ssh` (optional, git's `core.sshCommand`) works the same way around
+  the Windows `ssh.exe`. It only looks at the last argument, the command git
+  asks the server to run: `git-upload-pack` (fetch, pull, clone) or
+  `git-receive-pack` (push). The notification names the operation and the
+  repository path, e.g. `git push · owner/repo`. Any other `ssh` call passes
+  through without a notification. For git's calls, `ssh.exe` starts in its own
+  Windows folder rather than the WSL directory, so relative paths in
+  `ProxyCommand` or `IdentityFile` resolve from there.
 - The notification uses the Windows `alarm` scenario by default (sound, shows
   with Do Not Disturb on). Open **Touchkey Notify** from the Start menu to
   switch to the quieter `reminder` style, pick the sound, preview it with the
@@ -66,6 +79,13 @@ git commit -S (WSL)
    `~/.local/bin/gpg` to the wrapper, so **every `gpg` call in WSL uses the
    Windows `gpg.exe`** and its keyring. It refuses to replace an existing
    `~/.local/bin/gpg` it did not create.
+
+   To also get notifications for `git fetch`/`pull`/`push` over SSH with a
+   FIDO2 key, run `./install.sh --ssh`. It sets git's `core.sshCommand` to
+   `~/.local/bin/touchkey-ssh`, which runs the Windows `ssh.exe` (the one that
+   can reach a key plugged into Windows). The previous value is saved and
+   restored on uninstall. Set `TOUCHKEY_SSH` if `ssh.exe` is not in
+   `C:\Windows\System32\OpenSSH`.
 
 Set `TOUCHKEY_GPG` if `gpg.exe` is not in the default Gpg4win location, and
 `TOUCHKEY_HELPER` (the app alias, normally
@@ -103,8 +123,12 @@ Then remove the Windows app from **Settings > Apps** if you no longer need it.
   build yourself (`scripts/dev-install.sh`) may be blocked on a machine with
   Smart App Control on; gpg keeps working, without notifications. Use the
   Microsoft Store build, which Microsoft signs.
-- FIDO2 / passkey prompts (browsers, `ssh` with `-sk` keys) already show a
-  Windows dialog and are out of scope.
+- Browser passkeys and `ssh` calls outside git show only Windows' own dialog.
+- With `--ssh`, the notification stays for the whole `ssh` connection, so a
+  long clone keeps it after the touch. It also appears for remotes whose key
+  needs no touch.
+- Helper versions before 0.2.0 show the signature text for fetch and push; the
+  context line still names the operation and the repository.
 
 ## Development
 

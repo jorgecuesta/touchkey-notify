@@ -16,9 +16,11 @@ jobs:
         with:
           persist-credentials: false
       - name: shellcheck
-        run: shellcheck bin/touchkey-gpg install.sh uninstall.sh scripts/*.sh tests/*.sh
+        run: shellcheck bin/touchkey-gpg bin/touchkey-ssh install.sh uninstall.sh scripts/*.sh tests/*.sh
       - name: wrapper tests
         run: tests/run.sh
+      - name: ssh wrapper tests
+        run: tests/ssh.sh
       - name: installer tests
         run: tests/install.sh
 

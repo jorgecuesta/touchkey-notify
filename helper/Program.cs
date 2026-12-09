@@ -1,9 +1,9 @@
 namespace TouchkeyNotify;
 
 // Entry point.
-//   TouchkeyNotify.exe notify [--op sign|decrypt] [--scenario alarm|reminder] [--context TEXT]
+//   TouchkeyNotify.exe notify [--op sign|decrypt|fetch|push] [--scenario alarm|reminder] [--context TEXT]
 //       Show the toast, keep it until stdin reaches EOF, remove it, exit.
-//       The WSL wrapper holds stdin open exactly as long as gpg runs.
+//       The WSL wrappers hold stdin open exactly as long as gpg or ssh runs.
 //   TouchkeyNotify.exe            (e.g. opened from Start)
 //       Open the settings window.
 public static class Program

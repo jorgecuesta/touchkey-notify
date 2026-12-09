@@ -24,15 +24,22 @@ from WSL, so it is written to be small enough to audit:
 - That line is a hint to tell requests apart, not proof of what is being
   signed: a repository can be named to look like another one. Your touch
   approves whatever `gpg` was asked to sign.
-- The Windows helper receives only the kind of operation (`sign` or
-  `decrypt`) and that one line of context. It reads its stdin solely to detect end of file and discards
+- `bin/touchkey-ssh` (optional) never reads keys, PINs or the data passed
+  through `ssh`, and hands arguments and standard streams to `ssh.exe`
+  unchanged. It reads only the last argument, the remote command git builds
+  (`git-upload-pack '<path>'` or `git-receive-pack '<path>'`), and shows the
+  operation and that path, reduced to letters, digits, `.`, `_`, `-` and `/`
+  and cut to 60 characters. The path comes from the remote URL, so the same
+  caveat applies: it is a hint, not proof of where you are pushing.
+- The Windows helper receives only the kind of operation (`sign`, `decrypt`,
+  `fetch` or `push`) and that one line of context. It reads its stdin solely to detect end of file and discards
   the bytes; the wrapper never writes to that pipe.
 - The helper's command alias (`touchkey-notify.exe notify`) is a local,
   unauthenticated entry point: any program running as you can show a
   notification with it, as it could with any other notification. It receives
   no secrets; the helper strips control characters and limits the line to 120
   characters.
-- Notification text (operation, caller, repository name, key ID suffix) is
+- Notification text (operation, caller, repository name or path, key ID suffix) is
   handed to the Windows notification platform, so it can appear on the lock
   screen or in a screen share while gpg waits.
 - Neither component talks to the network.
