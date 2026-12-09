@@ -42,7 +42,9 @@ git commit -S (WSL)
   asks the server to run: `git-upload-pack` (fetch, pull, clone) or
   `git-receive-pack` (push). The notification names the operation and the
   repository path, e.g. `git push · owner/repo`. Any other `ssh` call passes
-  through without a notification. For git's calls, `ssh.exe` starts in its own
+  through without a notification. If your fetches use a key that needs no
+  touch, notify only for pushes: `git config --global touchkey.sshOps push`.
+  For git's calls, `ssh.exe` starts in its own
   Windows folder rather than the WSL directory, so relative paths in
   `ProxyCommand` or `IdentityFile` resolve from there.
 - The notification uses the Windows `alarm` scenario by default (sound, shows
@@ -60,8 +62,9 @@ git commit -S (WSL)
 
 ## Install
 
-1. **Windows helper**: install Touchkey Notify from the Microsoft Store
-   (link to be added once the listing is approved), or build it yourself
+1. **Windows helper**: install
+   [Touchkey Notify from the Microsoft Store](https://apps.microsoft.com/detail/9NXCKC9B8K3N),
+   or with `winget install -s msstore 9NXCKC9B8K3N`, or build it yourself
    (see [Development](#development)).
 2. **WSL side**:
 
@@ -84,8 +87,9 @@ git commit -S (WSL)
    FIDO2 key, run `./install.sh --ssh`. It sets git's `core.sshCommand` to
    `~/.local/bin/touchkey-ssh`, which runs the Windows `ssh.exe` (the one that
    can reach a key plugged into Windows). The previous value is saved and
-   restored on uninstall. Set `TOUCHKEY_SSH` if `ssh.exe` is not in
-   `C:\Windows\System32\OpenSSH`.
+   restored on uninstall. It uses `C:\Program Files\OpenSSH\ssh.exe` (the
+   newer Win32-OpenSSH release) when present, else
+   `C:\Windows\System32\OpenSSH\ssh.exe`; set `TOUCHKEY_SSH` to use another.
 
 Set `TOUCHKEY_GPG` if `gpg.exe` is not in the default Gpg4win location, and
 `TOUCHKEY_HELPER` (the app alias, normally

@@ -26,6 +26,7 @@ sleep 0.2
 echo "end" >>"$STUB_DIR/helper.log"
 STUB
 chmod +x "$tmp/ssh" "$tmp/helper"
+export GIT_CONFIG_GLOBAL="$tmp/gitconfig" GIT_CONFIG_NOSYSTEM=1
 export STUB_DIR="$tmp" TOUCHKEY_SSH="$tmp/ssh" TOUCHKEY_HELPER="$tmp/helper"
 
 check() { # name, condition...
@@ -92,6 +93,13 @@ reset; ( exec -a git bash -c 'source "$LEVEL2"' clone )
 check "clone is named" test "$(head -1 "$tmp/helper.log")" = "start notify --op fetch --context git clone · o/r"
 reset; ( exec -a git bash -c 'source "$LEVEL2"' /tmp/evil )
 check "a path is never taken as the command" test "$(head -1 "$tmp/helper.log")" = "start notify --op fetch --context git fetch · o/r"
+
+git config --global touchkey.sshOps push
+reset; echo | "$wrapper" h "git-upload-pack 'o/r'" >/dev/null
+check "sshOps=push skips fetch" test -z "$(helper_log)"
+reset; echo | "$wrapper" h "git-receive-pack 'o/r'" >/dev/null
+check "sshOps=push keeps push" grep -q -- "--op push" "$tmp/helper.log"
+git config --global --unset touchkey.sshOps
 
 # ssh runs as the wrapper's own process, so signals reach it directly.
 reset; (sleep 100 | STUB_SLEEP=5 "$wrapper" h "git-upload-pack 'o/r'" >/dev/null) & sleep 0.4

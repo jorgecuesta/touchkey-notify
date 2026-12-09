@@ -16,7 +16,10 @@
 
 ssh="${TOUCHKEY_SSH:-}"
 if [ -z "$ssh" ]; then
-  ssh='/mnt/c/Windows/System32/OpenSSH/ssh.exe'
+  # Prefer the Win32-OpenSSH release (newer, e.g. post-quantum key exchange)
+  # over the older copy that ships with Windows.
+  ssh='/mnt/c/Program Files/OpenSSH/ssh.exe'
+  [ -x "$ssh" ] || ssh='/mnt/c/Windows/System32/OpenSSH/ssh.exe'
   if [ ! -x "$ssh" ]; then
     found="$(command -v ssh.exe 2>/dev/null || true)"
     case "$found" in /*) ssh="$found" ;; esac
@@ -34,6 +37,11 @@ case "$remote" in
   "git-upload-pack "* | "git-upload-archive "*) op=fetch ;;
   "git-receive-pack "*) op=push ;;
 esac
+
+# Which operations notify: git config touchkey.sshOps, default "fetch push".
+# Set it to "push" when fetches use a key that needs no touch.
+ops="$(git config --get touchkey.sshOps 2>/dev/null || echo "fetch push")"
+case " $ops " in *" $op "*) ;; *) op="" ;; esac
 
 if [ -z "$op" ] || [ -z "$helper" ]; then
   exec "$ssh" "$@"
